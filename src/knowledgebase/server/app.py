@@ -82,7 +82,7 @@ def create_app(index_dir: Path | None = None, embedder: str = "auto", embed_mode
     # ------------------------------------------------------------------ REST
     @app.get("/api/health")
     def health():
-        return {"status": "ok", "version": __version__, "indexed": service.ready}
+        return {"app": "knowledgebase", "status": "ok", "version": __version__, "indexed": service.ready}
 
     @app.get("/api/stats")
     def stats():

@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>knowledgeBase</title>
+  <style>
+    :root {
+      --paper: #edf1ee;
+      --paper-raised: #f7f9f7;
+      --ink: #1e2a32;
+      --ink-soft: #4d5b64;
+      --rule: #cfd7d3;
+      --select: #1d6b8a;
+      --survey: #b3243a;
+      color-scheme: light;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #141d22;
+        --paper-raised: #1b262c;
+        --ink: #e4ebe8;
+        --ink-soft: #a7b5b4;
+        --rule: #2c3a41;
+        --select: #5fb3d3;
+        --survey: #ef6f7f;
+        color-scheme: dark;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    main {
+      width: min(440px, 100%);
+      padding: 28px;
+      background: var(--paper-raised);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+    .brand svg { width: 28px; height: 28px; }
+    .status { color: var(--ink-soft); font-size: 15px; line-height: 1.5; margin: 0 0 12px; }
+    .status.error { color: var(--survey); }
+    .bar {
+      height: 3px;
+      background: var(--rule);
+      border-radius: 2px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .bar i {
+      display: block;
+      width: 35%;
+      height: 100%;
+      background: var(--select);
+      animation: slide 1.2s ease-in-out infinite;
+    }
+    @keyframes slide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    details { border-top: 1px solid var(--rule); padding-top: 12px; font-size: 14px; color: var(--ink-soft); }
+    summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+    form { display: flex; gap: 8px; margin-top: 10px; }
+    input {
+      flex: 1;
+      min-width: 0;
+      height: 34px;
+      padding: 0 10px;
+      border: 1px solid var(--rule);
+      border-radius: 3px;
+      background: var(--paper);
+      color: var(--ink);
+      font: inherit;
+    }
+    button {
+      height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--select);
+      border-radius: 3px;
+      background: var(--select);
+      color: var(--paper);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.ghost {
+      background: transparent;
+      color: var(--ink);
+      border-color: var(--rule);
+    }
+    .actions { display: flex; gap: 8px; margin-top: 8px; }
+    @media (prefers-reduced-motion: reduce) {
+      .bar i { animation: none; width: 100%; opacity: 0.45; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M9 11 23 9 19 23Z" fill="none" stroke="currentColor" stroke-width="1.6"/>
+        <circle cx="9" cy="11" r="5" fill="#1d6b8a"/>
+        <circle cx="23" cy="9" r="3.5" fill="currentColor"/>
+        <circle cx="19" cy="23" r="6" fill="#b3243a"/>
+      </svg>
+      <span>knowledgeBase</span>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite">Starting the local backend on port 3001…</p>
+    <div id="bar" class="bar"><i></i></div>
+
+    <details id="settings">
+      <summary>Use a different server URL</summary>
+      <p class="status" style="margin:8px 0 0">By default this app starts its own local server on <code>http://127.0.0.1:3001</code>. Point it elsewhere if you run <code>kb serve</code> on another machine or WSL.</p>
+      <form id="url-form">
+        <input id="url-input" type="url" placeholder="http://127.0.0.1:3001" required>
+        <button type="submit">Connect</button>
+      </form>
+      <div class="actions">
+        <button id="reset-btn" type="button" class="ghost">Reset to local (3001)</button>
+        <button id="retry-btn" type="button" class="ghost">Retry</button>
+      </div>
+    </details>
+  </main>
+
+  <script>
+    const DEFAULT_URL = "http://127.0.0.1:3001";
+    const STORAGE_KEY = "kb-backend-url";
+    const MAX_WAIT_MS = 45000;
+
+    const statusEl = document.getElementById("status");
+    const barEl = document.getElementById("bar");
+    const urlInput = document.getElementById("url-input");
+    const settingsEl = document.getElementById("settings");
+
+    let targetUrl = DEFAULT_URL;
+    try { targetUrl = localStorage.getItem(STORAGE_KEY) || DEFAULT_URL; } catch { /* ignore */ }
+    targetUrl = targetUrl.replace(/\/$/, "");
+    urlInput.value = targetUrl;
+
+    let timer = null;
+    let startedAt = Date.now();
+
+    function setStatus(msg, isError = false) {
+      statusEl.textContent = msg;
+      statusEl.className = isError ? "status error" : "status";
+      barEl.hidden = isError;
+    }
+
+    async function probe() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1500);
+      try {
+        const res = await fetch(`${targetUrl}/api/health`, { signal: controller.signal, cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (data && data.status === "ok" && (data.app === "knowledgebase" || "indexed" in data)) {
+            window.location.replace(`${targetUrl}/`);
+            return;
+          }
+          setStatus(`Something else is responding at ${targetUrl} (not knowledgeBase).`, true);
+          settingsEl.open = true;
+          return;
+        }
+      } catch {
+        // Backend is still starting up.
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      const elapsed = Date.now() - startedAt;
+      if (elapsed >= MAX_WAIT_MS) {
+        setStatus(`Could not reach knowledgeBase at ${targetUrl} after ${Math.round(MAX_WAIT_MS / 1000)}s. Make sure port 3001 is free or restart the backend from the tray menu.`, true);
+        settingsEl.open = true;
+        return;
+      }
+      if (elapsed > 5000) {
+        setStatus(`Still starting the backend at ${targetUrl}…`);
+      }
+      timer = setTimeout(probe, 400);
+    }
+
+    function restartProbe() {
+      clearTimeout(timer);
+      startedAt = Date.now();
+      setStatus(`Connecting to ${targetUrl}…`);
+      probe();
+    }
+
+    document.getElementById("url-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      targetUrl = urlInput.value.trim().replace(/\/$/, "");
+      try { localStorage.setItem(STORAGE_KEY, targetUrl); } catch { /* ignore */ }
+      restartProbe();
+    });
+
+    document.getElementById("reset-btn").addEventListener("click", () => {
+      targetUrl = DEFAULT_URL;
+      urlInput.value = DEFAULT_URL;
+      try { localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
+      restartProbe();
+    });
+
+    document.getElementById("retry-btn").addEventListener("click", restartProbe);
+
+    probe();
+  </script>
+</body>
+</html>
