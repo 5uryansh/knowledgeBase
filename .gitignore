@@ -13,3 +13,7 @@ benchmarks/results/*_smoke.*
 node_modules/
 demo_vault/
 site/
+desktop/src-tauri/binaries/
+desktop/src-tauri/target/
+packaging/build/
+packaging/dist/
